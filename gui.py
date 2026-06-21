@@ -386,107 +386,169 @@ class App(ctk.CTk):
 
     # ── TAB 1: MARK ATTENDANCE ────────────────────────────────────────────────
     def _build_attend_tab(self):
-        panel = ctk.CTkScrollableFrame(self._content, fg_color=BG)
+        panel = ctk.CTkFrame(self._content, fg_color=BG)
         self._tab_panels["attend"] = panel
 
-        # Face recognition card
-        face_card = self._card(panel)
-        face_card.pack(fill="x", pady=(0, 10))
+        today_str = date.today().strftime("%A, %d %B %Y")
+
+        # ── Top stats bar ────────────────────────────────────────────────────
+        stats_card = self._card(panel)
+        stats_card.pack(fill="x", pady=(0, 12))
+
+        sr = ctk.CTkFrame(stats_card, fg_color="transparent")
+        sr.pack(fill="x", padx=20, pady=14)
+        sr.grid_columnconfigure((0, 1, 2), weight=1, uniform="sr")
+
+        # Date
+        dc = ctk.CTkFrame(sr, fg_color="transparent")
+        dc.grid(row=0, column=0)
+        ctk.CTkLabel(dc, text="📅", font=_font(22)).pack()
+        ctk.CTkLabel(dc, text=today_str, font=_font(13, "bold"), text_color=ACCENT).pack(pady=(2, 0))
+        ctk.CTkLabel(dc, text="Today", font=_font(11), text_color=MUTED).pack()
+
+        # Present
+        pc = ctk.CTkFrame(sr, fg_color="transparent")
+        pc.grid(row=0, column=1)
+        self._attend_stat_present = ctk.CTkLabel(pc, text="0", font=_font(28, "bold"), text_color=SUCCESS)
+        self._attend_stat_present.pack()
+        ctk.CTkLabel(pc, text="Present Today", font=_font(11), text_color=MUTED).pack()
+
+        # Absent
+        ac = ctk.CTkFrame(sr, fg_color="transparent")
+        ac.grid(row=0, column=2)
+        self._attend_stat_absent = ctk.CTkLabel(ac, text="0", font=_font(28, "bold"), text_color="#DC2626")
+        self._attend_stat_absent.pack()
+        ctk.CTkLabel(ac, text="Absent Today", font=_font(11), text_color=MUTED).pack()
+
+        # ── Main two-column layout ──────────────────────────────────────────
+        main_row = ctk.CTkFrame(panel, fg_color="transparent")
+        main_row.pack(fill="both", expand=True)
+        main_row.grid_columnconfigure(0, weight=3)
+        main_row.grid_columnconfigure(1, weight=2)
+
+        # ── LEFT: Face Recognition Card ──────────────────────────────────────
+        face_card = self._card(main_row)
+        face_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         self._face_card = face_card
 
-        ctk.CTkLabel(face_card, text="📷  Face Recognition Attendance",
-                     font=_font(14, "bold"), text_color="#1A2340").pack(anchor="w", padx=20, pady=(16, 10))
+        hdr = ctk.CTkFrame(face_card, fg_color="transparent")
+        hdr.pack(fill="x", padx=20, pady=(16, 0))
+        ctk.CTkLabel(hdr, text="📷  Face Recognition", font=_font(16, "bold"), text_color="#1A2340").pack(side="left")
+        badge = ctk.CTkLabel(hdr, text="RECOMMENDED", fg_color="#DCFCE7", text_color="#16A34A",
+                             corner_radius=6, font=_font(10, "bold"), width=100, height=22)
+        badge.pack(side="right")
 
-        # Fixed-size camera box — will NOT expand
+        ctk.CTkLabel(face_card, text="Fast & accurate — just look at the camera",
+                     font=_font(12), text_color=MUTED, anchor="w").pack(anchor="w", padx=20, pady=(2, 12))
+
         self._attend_cam_lbl = ctk.CTkLabel(
-            face_card, text="📸\n\nClick below to start camera",
-            fg_color="#0F1629", corner_radius=10,
+            face_card, text="📸\n\nPosition your face in the frame",
+            fg_color="#0F1629", corner_radius=14,
             width=CAM_W, height=CAM_H,
             font=_font(14), text_color="#8892A8"
         )
-        self._attend_cam_lbl.pack(padx=20, pady=(0, 8))
+        self._attend_cam_lbl.pack(padx=20)
 
         self._attend_cam_btn = ctk.CTkButton(
             face_card, text="📷  Start Camera",
             fg_color=DARK_BTN, hover_color="#1A2340",
-            font=_font(13, "bold"), height=42, corner_radius=10,
+            font=_font(14, "bold"), height=46, corner_radius=12,
             command=self._toggle_attend_cam)
-        self._attend_cam_btn.pack(fill="x", padx=20, pady=(0, 4))
+        self._attend_cam_btn.pack(fill="x", padx=20, pady=(12, 4))
 
-        ctk.CTkLabel(face_card, text="Position your face in the frame",
-                     font=_font(12), text_color=MUTED).pack(pady=(0, 4))
-
-        ctk.CTkButton(face_card, text="Face recognition not working? Try manual entry →",
-                      fg_color="transparent", text_color=ACCENT, hover_color=BG,
-                      font=_font(12), height=26, command=self._show_manual).pack(pady=(0, 12))
-
-        self._attend_status = ctk.CTkLabel(face_card, text="", font=_font(12), text_color=SUCCESS)
+        self._attend_status = ctk.CTkLabel(face_card, text="Ready", font=_font(12), text_color=MUTED)
         self._attend_status.pack(pady=(0, 4))
 
-        # Manual backup card
-        manual_card = self._card(panel)
-        self._manual_card = manual_card
+        ctk.CTkButton(face_card, text="⌨️  Camera not working? Use manual entry",
+                      fg_color="transparent", text_color=ACCENT, hover_color=BG,
+                      font=_font(12), height=28, command=self._show_manual_dialog).pack(pady=(0, 16))
 
-        ctk.CTkLabel(manual_card, text="👤  Manual Attendance Entry",
-                     font=_font(14, "bold"), text_color="#1A2340").pack(anchor="w", padx=20, pady=(16, 0))
-
-        warn = ctk.CTkFrame(manual_card, fg_color=WARN_BG, corner_radius=10, border_width=1, border_color="#FED7AA")
-        warn.pack(fill="x", padx=20, pady=10)
-        ctk.CTkLabel(warn, text="Please enter your details manually to mark attendance",
-                     font=_font(13), text_color=WARNING).pack(pady=8, padx=14)
-
-        ctk.CTkLabel(manual_card, text="Full Name", font=_font(13, "bold"), text_color="#1A2340").pack(anchor="w", padx=20)
-        self._man_name = ctk.CTkEntry(manual_card, placeholder_text="Enter your name",
-                                      fg_color=INPUT_BG, border_color=BORDER, height=38, corner_radius=10)
-        self._man_name.pack(fill="x", padx=20, pady=(4, 10))
-
-        ctk.CTkLabel(manual_card, text="Roll Number / Employee ID", font=_font(13, "bold"),
-                     text_color="#1A2340").pack(anchor="w", padx=20)
-        self._man_roll = ctk.CTkEntry(manual_card, placeholder_text="Enter your roll number",
-                                      fg_color=INPUT_BG, border_color=BORDER, height=38, corner_radius=10)
-        self._man_roll.pack(fill="x", padx=20, pady=(4, 10))
-
-        self._man_status = ctk.CTkLabel(manual_card, text="", font=_font(12))
-        self._man_status.pack()
-
-        br = ctk.CTkFrame(manual_card, fg_color="transparent")
-        br.pack(fill="x", padx=20, pady=(4, 16))
-        br.columnconfigure(0, weight=2); br.columnconfigure(1, weight=1)
-        ctk.CTkButton(br, text="✔  Mark Attendance", fg_color=DARK_BTN, hover_color="#1A2340",
-                      font=_font(13, "bold"), height=40, corner_radius=10,
-                      command=self._manual_attend).grid(row=0, column=0, padx=(0, 8), sticky="ew")
-        ctk.CTkButton(br, text="Back to Camera", fg_color="transparent", text_color="#1A2340",
-                      border_width=1.5, border_color=BORDER, hover_color=INPUT_BG,
-                      font=_font(13), height=40, corner_radius=10,
-                      command=self._hide_manual).grid(row=0, column=1, sticky="ew")
-
-        # Today's attendance
-        today_card = self._card(panel)
-        today_card.pack(fill="x", pady=(0, 10))
+        # ── RIGHT: Today's Attendance Card ───────────────────────────────────
+        today_card = self._card(main_row)
+        today_card.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
         self._today_card = today_card
 
-        hr = ctk.CTkFrame(today_card, fg_color="transparent")
-        hr.pack(fill="x", padx=20, pady=(16, 8))
-        ctk.CTkLabel(hr, text="🗓  Today's Attendance",
-                     font=_font(14, "bold"), text_color="#1A2340").pack(side="left")
-        self._today_count_lbl = ctk.CTkLabel(hr, text="(0)", font=_font(13), text_color=MUTED)
-        self._today_count_lbl.pack(side="left", padx=6)
+        thdr = ctk.CTkFrame(today_card, fg_color="transparent")
+        thdr.pack(fill="x", padx=20, pady=(16, 8))
+        ctk.CTkLabel(thdr, text="🗓  Today's Attendance", font=_font(16, "bold"), text_color="#1A2340").pack(side="left")
+        self._today_count_lbl = ctk.CTkLabel(thdr, text="(0)", font=_font(14), text_color=MUTED)
+        self._today_count_lbl.pack(side="left", padx=8)
 
-        self._today_frame = ctk.CTkFrame(today_card, fg_color="transparent")
-        self._today_frame.pack(fill="x", padx=20, pady=(0, 16))
+        ctk.CTkButton(thdr, text="➕  Manual Entry",
+                       fg_color="transparent", text_color=ACCENT,
+                       border_width=1.5, border_color="#BFDBFE",
+                       hover_color="#EFF6FF", font=_font(11, "bold"),
+                       height=28, corner_radius=8,
+                       command=self._show_manual_dialog).pack(side="right")
+
+        self._today_scroll = ctk.CTkScrollableFrame(today_card, fg_color="transparent", height=340)
+        self._today_scroll.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+        self._today_frame = self._today_scroll
+
         ctk.CTkLabel(self._today_frame, text="No attendance marked yet today",
-                     font=_font(13), text_color=MUTED).pack(pady=16)
+                     font=_font(13), text_color=MUTED).pack(pady=24)
 
-        self._manual_card.pack_forget()
         self._refresh_today()
 
-    def _show_manual(self):
-        self._face_card.pack_forget()
-        self._manual_card.pack(fill="x", pady=(0, 10), before=self._today_card)
+    def _show_manual_dialog(self):
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Manual Attendance Entry")
+        dialog.geometry("420x340")
+        dialog.resizable(False, False)
+        dialog.configure(fg_color=BG)
+        dialog.grab_set()
 
-    def _hide_manual(self):
-        self._manual_card.pack_forget()
-        self._face_card.pack(fill="x", pady=(0, 10), before=self._today_card)
+        card = ctk.CTkFrame(dialog, fg_color=CARD, corner_radius=16,
+                            border_width=1, border_color=BORDER)
+        card.pack(fill="both", expand=True, padx=20, pady=20)
+
+        ctk.CTkLabel(card, text="👤  Manual Entry", font=_font(18, "bold"), text_color=ACCENT).pack(pady=(20, 4))
+        ctk.CTkLabel(card, text="Enter your details to mark attendance",
+                     font=_font(12), text_color=MUTED).pack(pady=(0, 18))
+
+        ctk.CTkLabel(card, text="Full Name", font=_font(13, "bold"), text_color="#1A2340").pack(anchor="w", padx=24)
+        name_entry = ctk.CTkEntry(card, placeholder_text="Enter your name",
+                                  fg_color=INPUT_BG, border_color=BORDER, height=38, corner_radius=10)
+        name_entry.pack(fill="x", padx=24, pady=(4, 12))
+        name_entry.focus()
+
+        ctk.CTkLabel(card, text="Roll Number / Employee ID", font=_font(13, "bold"), text_color="#1A2340").pack(anchor="w", padx=24)
+        roll_entry = ctk.CTkEntry(card, placeholder_text="Enter your roll number",
+                                  fg_color=INPUT_BG, border_color=BORDER, height=38, corner_radius=10)
+        roll_entry.pack(fill="x", padx=24, pady=(4, 8))
+        roll_entry.bind("<Return>", lambda e: submit())
+
+        status_lbl = ctk.CTkLabel(card, text="", font=_font(12))
+        status_lbl.pack()
+
+        def submit():
+            name = name_entry.get().strip()
+            roll = roll_entry.get().strip()
+            if not name or not roll:
+                status_lbl.configure(text="Please fill in both fields.", text_color=WARNING)
+                return
+            result, d, t = mark_attendance(roll, name, method="Manual")
+            if result == "Marked":
+                status_lbl.configure(text=f"✓ Marked for {name} at {t}", text_color=SUCCESS)
+                self._refresh_today()
+                dialog.after(1200, dialog.destroy)
+            elif result == "Already Marked":
+                status_lbl.configure(text=f"Already marked today for {name}.", text_color=WARNING)
+            else:
+                status_lbl.configure(text="Error marking attendance.", text_color="#DC2626")
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.pack(fill="x", padx=24, pady=(8, 20))
+        btn_row.columnconfigure(0, weight=1)
+        btn_row.columnconfigure(1, weight=1)
+
+        ctk.CTkButton(btn_row, text="✔  Mark Attendance", fg_color=DARK_BTN, hover_color="#1A2340",
+                      font=_font(13, "bold"), height=40, corner_radius=10,
+                      command=submit).grid(row=0, column=0, padx=(0, 6), sticky="ew")
+        ctk.CTkButton(btn_row, text="Cancel", fg_color="transparent", text_color="#1A2340",
+                      border_width=1.5, border_color=BORDER, hover_color=INPUT_BG,
+                      font=_font(13), height=40, corner_radius=10,
+                      command=dialog.destroy).grid(row=0, column=1, sticky="ew")
 
     def _toggle_attend_cam(self):
         if not self._attend_running:
@@ -502,7 +564,6 @@ class App(ctk.CTk):
                 target=self._run_recognition, daemon=True)
             self._attend_thread.start()
         else:
-            # Can't stop mid-recognition easily — just inform
             self._attend_status.configure(
                 text="Press Q in the camera window to stop.", text_color=MUTED)
 
@@ -522,50 +583,44 @@ class App(ctk.CTk):
         self._attend_running = False
         self.after(0, lambda: self._attend_cam_btn.configure(text="📷  Start Camera"))
         self.after(0, lambda: self._attend_cam_lbl.configure(
-            text="📸\n\nClick below to start camera", image=None))
-
-    def _manual_attend(self):
-        name = self._man_name.get().strip()
-        roll = self._man_roll.get().strip()
-        if not name or not roll:
-            self._man_status.configure(text="Please fill in both fields.", text_color=WARNING)
-            return
-        status, d, t = mark_attendance(roll, name, method="Manual")
-        if status == "Marked":
-            self._man_status.configure(text=f"✓ Attendance marked for {name} at {t}", text_color=SUCCESS)
-            self._man_name.delete(0, "end")
-            self._man_roll.delete(0, "end")
-            self._refresh_today()
-        elif status == "Already Marked":
-            self._man_status.configure(text=f"Already marked today for {name}.", text_color=WARNING)
-        else:
-            self._man_status.configure(text="Error marking attendance.", text_color="#DC2626")
+            text="📸\n\nPosition your face in the frame", image=None))
 
     def _refresh_today(self):
         records = get_today_attendance()
-        self._today_count_lbl.configure(text=f"({len(records)})")
+        students = get_all_students()
+        present = len(records)
+        absent = max(0, len(students) - present)
+        self._today_count_lbl.configure(text=f"({present})")
+        self._attend_stat_present.configure(text=str(present))
+        self._attend_stat_absent.configure(text=str(absent))
+
         for w in self._today_frame.winfo_children():
             w.destroy()
         if not records:
             ctk.CTkLabel(self._today_frame, text="No attendance marked yet today",
-                         font=_font(13), text_color=MUTED).pack(pady=16)
+                         font=_font(13), text_color=MUTED).pack(pady=24)
             return
         for r in records:
-            row = ctk.CTkFrame(self._today_frame, fg_color="transparent")
+            row = ctk.CTkFrame(self._today_frame, fg_color=INPUT_BG, corner_radius=10)
             row.pack(fill="x", pady=3)
             row.columnconfigure(1, weight=1)
+
             initials = "".join(x[0].upper() for x in r["name"].split()[:2])
-            ctk.CTkLabel(row, text=initials, width=36, height=36, fg_color="#DBEAFE",
-                         text_color=ACCENT, corner_radius=18, font=_font(12, "bold")).grid(row=0, column=0, padx=(0, 10))
+            ctk.CTkLabel(row, text=initials, width=38, height=38, fg_color="#DBEAFE",
+                         text_color=ACCENT, corner_radius=19, font=_font(13, "bold")).grid(
+                             row=0, column=0, padx=(10, 10), pady=8)
+
             info = ctk.CTkFrame(row, fg_color="transparent")
-            info.grid(row=0, column=1, sticky="ew")
+            info.grid(row=0, column=1, sticky="ew", pady=8)
             ctk.CTkLabel(info, text=r["name"], font=_font(13, "bold"), text_color="#1A2340", anchor="w").pack(anchor="w")
-            ctk.CTkLabel(info, text=f"{r['student_id']} · {r['time']}", font=_font(11), text_color=MUTED, anchor="w").pack(anchor="w")
+            ctk.CTkLabel(info, text=f"{r['student_id']}  ·  {r['time']}", font=_font(11), text_color=MUTED, anchor="w").pack(anchor="w")
+
             bc = BADGE_FACE if r["method"] == "Face Recognition" else BADGE_MAN
             bt = ACCENT if r["method"] == "Face Recognition" else "#854D0E"
             bl = "Face" if r["method"] == "Face Recognition" else "Manual"
             ctk.CTkLabel(row, text=bl, fg_color=bc, text_color=bt,
-                         corner_radius=10, font=_font(11, "bold"), width=58, height=22).grid(row=0, column=2, padx=(10, 0))
+                         corner_radius=10, font=_font(11, "bold"), width=58, height=24).grid(
+                             row=0, column=2, padx=(0, 12))
 
     # ── TAB 2: REGISTER USER ──────────────────────────────────────────────────
     def _build_register_tab(self):
