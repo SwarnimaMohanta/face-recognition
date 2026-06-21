@@ -1,0 +1,7 @@
+opencv-python==4.9.0.80
+face-recognition
+mediapipe==0.10.33
+numpy
+pandas
+Pillow
+customtkinter

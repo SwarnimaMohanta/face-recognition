@@ -1,0 +1,36 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Virtual environment
+faceenv/
+env/
+venv/
+.venv/
+
+# Dataset (user face images)
+dataset/
+trainer/
+
+# Database files
+database/
+*.db
+*.sqlite
+*.sqlite3
+
+# Attendance records
+attendance/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+*.log
