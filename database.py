@@ -279,6 +279,75 @@ def export_csv_manual():
     return CSV_PATH
 
 
+def get_daily_stats_range(start_date: str, end_date: str) -> list[dict]:
+    from datetime import datetime, timedelta
+    conn = get_connection()
+    total = conn.execute("SELECT COUNT(*) FROM students").fetchone()[0]
+    rows = conn.execute("""
+        SELECT date, COUNT(*) as count FROM attendance
+        WHERE date >= ? AND date <= ?
+        GROUP BY date ORDER BY date
+    """, (start_date, end_date)).fetchall()
+    conn.close()
+    lookup = {r["date"]: r["count"] for r in rows}
+    start = datetime.strptime(start_date, "%Y-%m-%d")
+    end = datetime.strptime(end_date, "%Y-%m-%d")
+    result = []
+    for i in range((end - start).days + 1):
+        d = (start + timedelta(days=i)).strftime("%Y-%m-%d")
+        c = lookup.get(d, 0)
+        result.append({"date": d, "present": c, "total": total, "pct": round(c / total * 100, 1) if total else 0})
+    return result
+
+
+def get_department_stats(filter_date: str | None = None) -> list[dict]:
+    if filter_date is None:
+        filter_date = date.today().strftime("%Y-%m-%d")
+    conn = get_connection()
+    rows = conn.execute("""
+        SELECT s.department, COUNT(s.student_id) as registered,
+               COALESCE(SUM(CASE WHEN a.id IS NOT NULL THEN 1 ELSE 0 END), 0) as present
+        FROM students s
+        LEFT JOIN attendance a ON s.student_id = a.student_id AND a.date = ?
+        GROUP BY s.department ORDER BY s.department
+    """, (filter_date,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_hourly_stats(date_str: str | None = None) -> list[dict]:
+    if date_str is None:
+        date_str = date.today().strftime("%Y-%m-%d")
+    conn = get_connection()
+    rows = conn.execute("""
+        SELECT CAST(SUBSTR(time, 1, 2) AS INTEGER) as hour, COUNT(*) as count
+        FROM attendance WHERE date = ?
+        GROUP BY hour ORDER BY hour
+    """, (date_str,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_analytics_summary() -> dict:
+    conn = get_connection()
+    total = conn.execute("SELECT COUNT(*) FROM students").fetchone()[0]
+    today = date.today().strftime("%Y-%m-%d")
+    today_present = conn.execute("SELECT COUNT(*) FROM attendance WHERE date=?", (today,)).fetchone()[0]
+    total_records = conn.execute("SELECT COUNT(*) FROM attendance").fetchone()[0]
+    dates = conn.execute("SELECT DISTINCT date FROM attendance ORDER BY date").fetchall()
+    conn.close()
+    avg_pct = 0.0
+    if dates and total > 0:
+        total_pct = 0
+        conn2 = get_connection()
+        for (d,) in dates:
+            c = conn2.execute("SELECT COUNT(*) FROM attendance WHERE date=?", (d,)).fetchone()[0]
+            total_pct += c / total * 100
+        conn2.close()
+        avg_pct = round(total_pct / len(dates), 1)
+    return {"total_students": total, "today_present": today_present, "total_records": total_records, "avg_pct": avg_pct}
+
+
 def _hash_value(value: str) -> bytes:
     salt = os.urandom(32)
     key = hashlib.pbkdf2_hmac('sha256', value.encode('utf-8'), salt, 100000)

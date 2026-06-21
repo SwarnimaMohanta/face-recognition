@@ -12,7 +12,9 @@ from database import (
     get_today_attendance, get_all_attendance, get_attendance_stats,
     export_csv_manual, delete_student, update_student, get_date_stats,
     get_absent_students, admin_exists, create_admin, verify_admin,
-    get_admin_security, verify_security_answer, update_admin_password
+    get_admin_security, verify_security_answer, update_admin_password,
+    get_daily_stats_range, get_department_stats, get_hourly_stats,
+    get_analytics_summary
 )
 from take_images import generate_dataset
 from train_model import train_system, train_new_student
@@ -350,6 +352,7 @@ class App(ctk.CTk):
             ("attend",   "Mark Attendance"),
             ("register", "Register User"),
             ("records",  "Attendance Records"),
+            ("analytics","Analytics Dashboard"),
         ]):
             btn = ctk.CTkButton(tab_bar, text=label,
                                 fg_color=CARD if col == 0 else "transparent",
@@ -366,6 +369,7 @@ class App(ctk.CTk):
         self._build_attend_tab()
         self._build_register_tab()
         self._build_records_tab()
+        self._build_analytics_tab()
         self._switch_tab("attend")
 
     def _switch_tab(self, key):
@@ -379,6 +383,8 @@ class App(ctk.CTk):
                 panel.pack_forget()
         if key == "records":
             self._refresh_records()
+        if key == "analytics":
+            self._refresh_analytics()
 
     def _card(self, parent, **kw):
         return ctk.CTkFrame(parent, fg_color=CARD, corner_radius=14,
@@ -1286,3 +1292,270 @@ class App(ctk.CTk):
     def _export_csv(self):
         path = export_csv_manual()
         messagebox.showinfo("Exported", f"Saved to:\n{os.path.abspath(path)}")
+
+    # ── TAB 4: ANALYTICS DASHBOARD ───────────────────────────────────────────
+    def _build_analytics_tab(self):
+        from matplotlib.figure import Figure
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        self._mpl_canvases = []
+
+        panel = ctk.CTkScrollableFrame(self._content, fg_color=BG)
+        self._tab_panels["analytics"] = panel
+
+        ctk.CTkLabel(panel, text="📊  Analytics Dashboard",
+                     font=_font(20, "bold"), text_color=ACCENT).pack(anchor="w", pady=(0, 2))
+        ctk.CTkLabel(panel, text="Attendance trends, department breakdown & peak hour analysis",
+                     font=_font(12), text_color=MUTED, anchor="w").pack(anchor="w", pady=(0, 12))
+
+        # ── Date range filter ─────────────────────────────────────────────────
+        filter_card = self._card(panel)
+        filter_card.pack(fill="x", pady=(0, 12))
+
+        frow = ctk.CTkFrame(filter_card, fg_color="transparent")
+        frow.pack(fill="x", padx=20, pady=12)
+
+        from datetime import datetime, timedelta
+        today_dt = date.today()
+        default_from = (today_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+        default_to = today_dt.strftime("%Y-%m-%d")
+
+        ctk.CTkLabel(frow, text="From:", font=_font(13, "bold"), text_color="#1A2340").pack(side="left")
+        self._ana_from = ctk.CTkEntry(frow, width=120, height=34,
+                                       fg_color=INPUT_BG, border_color=BORDER, corner_radius=8)
+        self._ana_from.pack(side="left", padx=(6, 4))
+        self._ana_from.insert(0, default_from)
+
+        ctk.CTkButton(frow, text="📅", width=34, height=34,
+                      fg_color="transparent", text_color="#1A2340",
+                      border_width=1, border_color=BORDER, hover_color=INPUT_BG,
+                      font=_font(14), corner_radius=8,
+                      command=lambda: self._pick_ana_date(self._ana_from)).pack(side="left")
+
+        ctk.CTkLabel(frow, text="To:", font=_font(13, "bold"), text_color="#1A2340").pack(side="left", padx=(12, 0))
+        self._ana_to = ctk.CTkEntry(frow, width=120, height=34,
+                                     fg_color=INPUT_BG, border_color=BORDER, corner_radius=8)
+        self._ana_to.pack(side="left", padx=(6, 4))
+        self._ana_to.insert(0, default_to)
+
+        ctk.CTkButton(frow, text="📅", width=34, height=34,
+                      fg_color="transparent", text_color="#1A2340",
+                      border_width=1, border_color=BORDER, hover_color=INPUT_BG,
+                      font=_font(14), corner_radius=8,
+                      command=lambda: self._pick_ana_date(self._ana_to)).pack(side="left")
+
+        ctk.CTkButton(frow, text="🔄  Refresh", fg_color=DARK_BTN, hover_color="#1A2340",
+                      font=_font(12, "bold"), height=34, corner_radius=8, width=110,
+                      command=self._refresh_analytics).pack(side="right")
+
+        # ── Summary cards ─────────────────────────────────────────────────────
+        summary_card = self._card(panel)
+        summary_card.pack(fill="x", pady=(0, 12))
+
+        sr = ctk.CTkFrame(summary_card, fg_color="transparent")
+        sr.pack(fill="x", padx=16, pady=14)
+        sr.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="sum")
+
+        self._ana_summary_labels = {}
+        for i, (key, icon, label) in enumerate([
+            ("students", "👥", "Registered Students"),
+            ("avg_pct", "📈", "Average Attendance"),
+            ("today", "✅", "Present Today"),
+            ("records", "📋", "Total Records"),
+        ]):
+            cell = ctk.CTkFrame(sr, fg_color=INPUT_BG, corner_radius=10)
+            cell.grid(row=0, column=i, padx=4, sticky="ew")
+            ctk.CTkLabel(cell, text=icon, font=_font(16)).pack(pady=(10, 0))
+            num = ctk.CTkLabel(cell, text="—", font=_font(22, "bold"), text_color="#1A2340")
+            num.pack(pady=(2, 0))
+            cap = ctk.CTkLabel(cell, text=label, font=_font(10), text_color=MUTED)
+            cap.pack(pady=(0, 10))
+            self._ana_summary_labels[key] = num
+
+        # ── Daily trend chart ─────────────────────────────────────────────────
+        trend_card = self._card(panel)
+        trend_card.pack(fill="x", pady=(0, 12))
+        ctk.CTkLabel(trend_card, text="📈  Daily Attendance Trend",
+                     font=_font(14, "bold"), text_color="#1A2340").pack(anchor="w", padx=20, pady=(14, 4))
+        self._ana_trend_lbl = ctk.CTkLabel(trend_card, text="Loading...", font=_font(12), text_color=MUTED)
+        self._ana_trend_lbl.pack(anchor="w", padx=20, pady=(0, 4))
+        self._ana_trend_frame = ctk.CTkFrame(trend_card, fg_color="transparent")
+        self._ana_trend_frame.pack(fill="x", padx=16, pady=(0, 14))
+
+        # ── Bottom row: Dept + Hourly ─────────────────────────────────────────
+        bottom = ctk.CTkFrame(panel, fg_color="transparent")
+        bottom.pack(fill="x")
+        bottom.grid_columnconfigure(0, weight=1)
+        bottom.grid_columnconfigure(1, weight=1)
+
+        dept_card = self._card(bottom)
+        dept_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6), pady=(0, 12))
+        ctk.CTkLabel(dept_card, text="🧑‍🤝‍🧑  Department Distribution",
+                     font=_font(14, "bold"), text_color="#1A2340").pack(anchor="w", padx=20, pady=(14, 4))
+        self._ana_dept_lbl = ctk.CTkLabel(dept_card, text="Loading...", font=_font(12), text_color=MUTED)
+        self._ana_dept_lbl.pack(anchor="w", padx=20, pady=(0, 4))
+        self._ana_dept_frame = ctk.CTkFrame(dept_card, fg_color="transparent")
+        self._ana_dept_frame.pack(fill="x", padx=16, pady=(0, 14))
+
+        hour_card = self._card(bottom)
+        hour_card.grid(row=0, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
+        ctk.CTkLabel(hour_card, text="⏰  Peak Attendance Hours",
+                     font=_font(14, "bold"), text_color="#1A2340").pack(anchor="w", padx=20, pady=(14, 4))
+        self._ana_hour_lbl = ctk.CTkLabel(hour_card, text="Loading...", font=_font(12), text_color=MUTED)
+        self._ana_hour_lbl.pack(anchor="w", padx=20, pady=(0, 4))
+        self._ana_hour_frame = ctk.CTkFrame(hour_card, fg_color="transparent")
+        self._ana_hour_frame.pack(fill="x", padx=16, pady=(0, 14))
+
+    def _pick_ana_date(self, entry):
+        try:
+            from tkcalendar import Calendar
+        except ImportError:
+            messagebox.showerror("Missing Library",
+                "tkcalendar not installed.\nRun: pip install tkcalendar")
+            return
+        popup = ctk.CTkToplevel(self)
+        popup.title("Pick a Date")
+        popup.geometry("320x320")
+        popup.resizable(False, False)
+        popup.configure(fg_color=CARD)
+        popup.grab_set()
+        ctk.CTkLabel(popup, text="Select Date",
+                     font=_font(14, "bold"), text_color=ACCENT).pack(pady=(16, 8))
+        today = date.today()
+        cal = Calendar(popup, selectmode="day",
+                       year=today.year, month=today.month, day=today.day,
+                       date_pattern="yyyy-mm-dd",
+                       background="#1E3A8A", foreground="white",
+                       headersbackground="#0F1629", headersforeground="white",
+                       selectbackground="#1E3A8A", selectforeground="white",
+                       normalbackground="white", normalforeground="#1A2340",
+                       weekendbackground="#F0F3FA", weekendforeground="#1A2340",
+                       font=("Segoe UI", 11), borderwidth=0)
+        cal.pack(padx=16, pady=4, fill="both", expand=True)
+        def apply():
+            entry.delete(0, "end"); entry.insert(0, cal.get_date()); popup.destroy()
+        ctk.CTkButton(popup, text="✔  Select",
+                      fg_color=DARK_BTN, hover_color="#1A2340",
+                      font=_font(13, "bold"), height=40, corner_radius=10,
+                      command=apply).pack(fill="x", padx=16, pady=(8, 16))
+
+    def _refresh_analytics(self):
+        from matplotlib.figure import Figure
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from matplotlib.ticker import FuncFormatter
+
+        # Clear old canvases
+        for canvas in getattr(self, "_mpl_canvases", []):
+            try:
+                canvas.get_tk_widget().destroy()
+            except Exception:
+                pass
+        self._mpl_canvases = []
+
+        from_date = self._ana_from.get().strip()
+        to_date = self._ana_to.get().strip()
+        if not from_date or not to_date:
+            messagebox.showwarning("Date Range", "Please set From and To dates.")
+            return
+
+        # ── Summary stats ──────────────────────────────────────────────────────
+        summary = get_analytics_summary()
+        self._ana_summary_labels["students"].configure(text=str(summary["total_students"]))
+        self._ana_summary_labels["avg_pct"].configure(text=f"{summary['avg_pct']}%")
+        self._ana_summary_labels["today"].configure(text=str(summary["today_present"]))
+        self._ana_summary_labels["records"].configure(text=str(summary["total_records"]))
+
+        # ── Daily trend chart ──────────────────────────────────────────────────
+        trend_data = get_daily_stats_range(from_date, to_date)
+        for w in self._ana_trend_frame.winfo_children():
+            w.destroy()
+
+        if not trend_data or all(d["total"] == 0 for d in trend_data):
+            self._ana_trend_lbl.configure(text="No data available for this range.", text_color=MUTED)
+        else:
+            self._ana_trend_lbl.configure(text=f"{len(trend_data)} days shown", text_color=MUTED)
+            fig = Figure(figsize=(9, 2.8), dpi=100, facecolor=CARD)
+            fig.subplots_adjust(left=0.05, right=0.98, top=0.92, bottom=0.22)
+            ax = fig.add_subplot(111)
+            dates = [d["date"][5:] for d in trend_data]
+            pcts = [d["pct"] for d in trend_data]
+            ax.fill_between(range(len(dates)), pcts, alpha=0.15, color="#1E3A8A")
+            ax.plot(range(len(dates)), pcts, color="#1E3A8A", linewidth=2, marker="o", markersize=4)
+            ax.set_xticks(range(0, len(dates), max(1, len(dates) // 8)))
+            ax.set_xticklabels([dates[i] for i in range(0, len(dates), max(1, len(dates) // 8))],
+                               fontsize=8, color=MUTED)
+            ax.set_ylabel("Attendance %", fontsize=9, color=MUTED)
+            ax.set_ylim(0, 105)
+            ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{int(v)}%"))
+            ax.tick_params(axis="y", labelsize=8, colors=MUTED)
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+            ax.grid(axis="y", alpha=0.3, color="#DDE3EE")
+            ax.set_facecolor(CARD)
+            fig.patch.set_facecolor(CARD)
+            canvas = FigureCanvasTkAgg(fig, master=self._ana_trend_frame)
+            canvas.draw()
+            canvas.get_tk_widget().pack(fill="x")
+            self._mpl_canvases.append(canvas)
+
+        # ── Department pie chart ───────────────────────────────────────────────
+        dept_data = get_department_stats()
+        for w in self._ana_dept_frame.winfo_children():
+            w.destroy()
+
+        if not dept_data or all(d["registered"] == 0 for d in dept_data):
+            self._ana_dept_lbl.configure(text="No departments found.", text_color=MUTED)
+        else:
+            self._ana_dept_lbl.configure(text="Today's attendance by department", text_color=MUTED)
+            fig = Figure(figsize=(4.2, 2.8), dpi=100, facecolor=CARD)
+            fig.subplots_adjust(left=0.02, right=0.6, top=0.92, bottom=0.05)
+            ax = fig.add_subplot(111)
+            labels = [d["department"] for d in dept_data]
+            sizes = [d["present"] for d in dept_data]
+            colors_cycle = ["#1E3A8A", "#2563EB", "#3B82F6", "#60A5FA", "#93C5FD", "#BFDBFE"]
+            wedges, texts, autotexts = ax.pie(
+                sizes, labels=None, autopct="%1.0f%%",
+                colors=colors_cycle[:len(sizes)],
+                startangle=90, pctdistance=0.75,
+                textprops={"fontsize": 8, "color": "#1A2340"})
+            for at in autotexts:
+                at.set_fontsize(8)
+                at.set_color("white")
+                at.set_fontweight("bold")
+            legend_labels = [f"{l}  ({s})" for l, s in zip(labels, sizes) if s > 0]
+            if legend_labels:
+                ax.legend(wedges[:len(legend_labels)], legend_labels,
+                          loc="center left", bbox_to_anchor=(1, 0.5),
+                          fontsize=8, frameon=False)
+            fig.patch.set_facecolor(CARD)
+            canvas = FigureCanvasTkAgg(fig, master=self._ana_dept_frame)
+            canvas.draw()
+            canvas.get_tk_widget().pack()
+            self._mpl_canvases.append(canvas)
+
+        # ── Hourly bar chart ───────────────────────────────────────────────────
+        hour_data = get_hourly_stats()
+        for w in self._ana_hour_frame.winfo_children():
+            w.destroy()
+
+        if not hour_data:
+            self._ana_hour_lbl.configure(text="No attendance data for today.", text_color=MUTED)
+        else:
+            self._ana_hour_lbl.configure(text="Today's attendance by hour", text_color=MUTED)
+            fig = Figure(figsize=(4.2, 2.8), dpi=100, facecolor=CARD)
+            fig.subplots_adjust(left=0.12, right=0.97, top=0.92, bottom=0.15)
+            ax = fig.add_subplot(111)
+            hours = [f"{h['hour']:02d}:00" for h in hour_data]
+            counts = [h["count"] for h in hour_data]
+            bars = ax.bar(range(len(hours)), counts, color="#3B82F6", width=0.6, edgecolor="white", linewidth=0.5)
+            ax.set_xticks(range(len(hours)))
+            ax.set_xticklabels(hours, fontsize=7, rotation=30, color=MUTED)
+            ax.tick_params(axis="y", labelsize=8, colors=MUTED)
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+            ax.grid(axis="y", alpha=0.3, color="#DDE3EE")
+            ax.set_facecolor(CARD)
+            fig.patch.set_facecolor(CARD)
+            canvas = FigureCanvasTkAgg(fig, master=self._ana_hour_frame)
+            canvas.draw()
+            canvas.get_tk_widget().pack()
+            self._mpl_canvases.append(canvas)
