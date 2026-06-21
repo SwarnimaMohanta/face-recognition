@@ -1,6 +1,7 @@
 import sqlite3
 import csv
 import os
+import hashlib
 from datetime import date, datetime
 
 DB_PATH = "database/attendance.db"
@@ -25,6 +26,16 @@ def init_db():
             name TEXT NOT NULL,
             department TEXT DEFAULT 'General',
             registered_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS admins (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL,
+            password_hash BLOB NOT NULL,
+            sec_question TEXT NOT NULL,
+            sec_answer_hash BLOB NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     """)
     c.execute("""
@@ -266,6 +277,80 @@ def export_csv_manual():
         _export_daily_report(conn, d)
     conn.close()
     return CSV_PATH
+
+
+def _hash_value(value: str) -> bytes:
+    salt = os.urandom(32)
+    key = hashlib.pbkdf2_hmac('sha256', value.encode('utf-8'), salt, 100000)
+    return salt + key
+
+
+def _check_value(value: str, stored: bytes) -> bool:
+    salt = stored[:32]
+    key = stored[32:]
+    return key == hashlib.pbkdf2_hmac('sha256', value.encode('utf-8'), salt, 100000)
+
+
+def admin_exists() -> bool:
+    conn = get_connection()
+    row = conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone()
+    conn.close()
+    return row is not None
+
+
+def create_admin(username: str, password: str, sec_question: str, sec_answer: str) -> bool:
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM admins")
+        conn.execute(
+            "INSERT INTO admins (username, password_hash, sec_question, sec_answer_hash) VALUES (?, ?, ?, ?)",
+            (username, _hash_value(password), sec_question, _hash_value(sec_answer.lower()))
+        )
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"[DB] Create admin error: {e}")
+        return False
+    finally:
+        conn.close()
+
+
+def verify_admin(username: str, password: str) -> bool:
+    conn = get_connection()
+    row = conn.execute("SELECT password_hash FROM admins WHERE username=?", (username,)).fetchone()
+    conn.close()
+    if row is None:
+        return False
+    return _check_value(password, row["password_hash"])
+
+
+def get_admin_security() -> dict | None:
+    conn = get_connection()
+    row = conn.execute("SELECT sec_question, sec_answer_hash FROM admins LIMIT 1").fetchone()
+    conn.close()
+    if row is None:
+        return None
+    return {"sec_question": row["sec_question"], "sec_answer_hash": row["sec_answer_hash"]}
+
+
+def verify_security_answer(answer: str) -> bool:
+    data = get_admin_security()
+    if data is None:
+        return False
+    return _check_value(answer.lower(), data["sec_answer_hash"])
+
+
+def update_admin_password(new_password: str) -> bool:
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE admins SET password_hash=?", (_hash_value(new_password),))
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"[DB] Update password error: {e}")
+        return False
+    finally:
+        conn.close()
 
 
 init_db()

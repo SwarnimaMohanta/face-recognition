@@ -11,7 +11,8 @@ from database import (
     register_student, mark_attendance, get_all_students,
     get_today_attendance, get_all_attendance, get_attendance_stats,
     export_csv_manual, delete_student, update_student, get_date_stats,
-    get_absent_students
+    get_absent_students, admin_exists, create_admin, verify_admin,
+    get_admin_security, verify_security_answer, update_admin_password
 )
 from take_images import generate_dataset
 from train_model import train_system, train_new_student
@@ -34,9 +35,6 @@ TAB_BG     = "#DCE3F0"
 BADGE_FACE = "#DBEAFE"
 BADGE_MAN  = "#FEF9C3"
 BADGE_PRES = "#DCFCE7"
-
-_CREDENTIALS = {"username": None, "password": None,
-                "sec_question": None, "sec_answer": None}
 
 CAM_W = 420
 CAM_H = 280
@@ -83,7 +81,10 @@ class App(ctk.CTk):
         self._reg_running    = False
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._build_setup()
+        if admin_exists():
+            self._build_login()
+        else:
+            self._build_setup()
 
     def _on_close(self):
         self._attend_running = False
@@ -190,10 +191,10 @@ class App(ctk.CTk):
             self._setup_err.configure(text="Please provide an answer to the security question.")
             return
 
-        _CREDENTIALS["username"]    = u
-        _CREDENTIALS["password"]    = p
-        _CREDENTIALS["sec_question"] = q
-        _CREDENTIALS["sec_answer"]  = a
+        ok = create_admin(u, p, q, a)
+        if not ok:
+            self._setup_err.configure(text="Failed to create admin. Try again.")
+            return
         self._setup_frame.place_forget()
         self._build_login()
 
@@ -247,7 +248,7 @@ class App(ctk.CTk):
     def _do_login(self):
         u = self._login_user.get().strip()
         p = self._login_pass.get().strip()
-        if u == _CREDENTIALS["username"] and p == _CREDENTIALS["password"]:
+        if verify_admin(u, p):
             self._login_frame.place_forget()
             self._build_main()
         else:
@@ -255,6 +256,11 @@ class App(ctk.CTk):
 
     def _forgot_password(self):
         """Open forgot password popup — verify security answer then reset password."""
+        sec_data = get_admin_security()
+        if sec_data is None:
+            messagebox.showerror("Error", "No admin found. Please restart the application.")
+            return
+
         popup = ctk.CTkToplevel(self)
         popup.title("Reset Password")
         popup.geometry("460x460")
@@ -275,7 +281,7 @@ class App(ctk.CTk):
         q_box = ctk.CTkFrame(card, fg_color="#EFF6FF", corner_radius=10,
                              border_width=1, border_color="#BFDBFE")
         q_box.pack(fill="x", padx=24, pady=(0, 16))
-        ctk.CTkLabel(q_box, text=_CREDENTIALS["sec_question"],
+        ctk.CTkLabel(q_box, text=sec_data["sec_question"],
                      font=_font(12), text_color="#1E40AF",
                      wraplength=360).pack(pady=10, padx=12)
 
@@ -300,7 +306,7 @@ class App(ctk.CTk):
             ans  = answer_entry.get().strip().lower()
             newp = new_pass_entry.get().strip()
 
-            if ans != _CREDENTIALS["sec_answer"]:
+            if not verify_security_answer(ans):
                 status_lbl.configure(text="❌ Wrong answer. Try again.", text_color="#DC2626")
                 return
 
@@ -309,9 +315,11 @@ class App(ctk.CTk):
                 status_lbl.configure(text=msg, text_color=WARNING)
                 return
 
-            _CREDENTIALS["password"] = newp
-            status_lbl.configure(text="✓ Password reset successfully!", text_color=SUCCESS)
-            popup.after(1500, popup.destroy)
+            if update_admin_password(newp):
+                status_lbl.configure(text="✓ Password reset successfully!", text_color=SUCCESS)
+                popup.after(1500, popup.destroy)
+            else:
+                status_lbl.configure(text="Failed to reset password. Try again.", text_color="#DC2626")
 
         ctk.CTkButton(card, text="Reset Password",
                       fg_color=DARK_BTN, hover_color="#1A2340",
